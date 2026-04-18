@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# yhwh — flatearthcli launcher.
+# Brain stays on VPS (markyninox.com). Client runs anywhere.
+set -e
+
+MODEL_NAME="${YHWH_MODEL:-deepseek-coder-v2:16b}"
+PUBLIC_API="${YHWH_API:-https://markyninox.com/ai/v1}"
+LOCAL_API="http://127.0.0.1:11434/v1"
+
+C_GOLD=$'\033[38;5;220m'
+C_DIM=$'\033[38;5;244m'
+C_RED=$'\033[38;5;196m'
+C_GRN=$'\033[38;5;46m'
+C_RST=$'\033[0m'
+
+cat <<EOF
+${C_GOLD}
+        ▓██   ██▓ ██░ ██  █     █░ ██░ ██
+         ▒██  ██▒▓██░ ██▒▓█░ █ ░█░▓██░ ██▒
+          ▒██ ██░▒██▀▀██░▒█░ █ ░█ ▒██▀▀██░
+          ░ ▐██▓░░▓█ ░██ ░█░ █ ░█ ░▓█ ░██
+          ░ ██▒▓░░▓█▒░██▓░░██▒██▓ ░▓█▒░██▓
+           ██▒▒▒  ▒ ░░▒░▒░ ▓░▒ ▒   ▒ ░░▒░▒
+         ▓██ ░▒░  ▒ ░▒░ ░  ▒ ░ ░   ▒ ░▒░ ░
+         ▒ ▒ ░░   ░  ░░ ░  ░   ░   ░  ░░ ░
+         ░ ░      ░  ░  ░    ░     ░  ░  ░
+         ░ ░${C_RST}
+${C_DIM}        flatearthcli — local agent, remote brain${C_RST}
+EOF
+
+# Mode detection: only auto-detect when caller hasn't set YHWH_LOCAL explicitly.
+if [ -z "${YHWH_LOCAL+x}" ] && curl -s --max-time 1 "${LOCAL_API}/models" >/dev/null 2>&1; then
+  YHWH_LOCAL=1
+fi
+
+if [ "${YHWH_LOCAL:-0}" = "1" ]; then
+  API_BASE="$LOCAL_API"
+  API_KEY="local-no-auth"
+  MODE="local (on-VPS)"
+else
+  API_BASE="$PUBLIC_API"
+  if [ -n "$YHWH_TOKEN" ]; then
+    API_KEY="$YHWH_TOKEN"
+  elif [ -f "$HOME/.yhwh-token" ]; then
+    API_KEY="$(grep -E '^(API_TOKEN|YHWH_TOKEN)=' "$HOME/.yhwh-token" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+    [ -z "$API_KEY" ] && API_KEY="$(cat "$HOME/.yhwh-token")"
+  else
+    echo "${C_RED}  ✗ no token: set YHWH_TOKEN env or write ~/.yhwh-token${C_RST}"
+    exit 1
+  fi
+  MODE="remote (markyninox.com)"
+fi
+
+# Verify endpoint + model
+auth_hdr=()
+[ "$API_KEY" != "local-no-auth" ] && auth_hdr=(-H "Authorization: Bearer $API_KEY")
+if ! curl -s --max-time 5 "${auth_hdr[@]}" "${API_BASE}/models" | grep -q "\"${MODEL_NAME}\""; then
+  echo "${C_RED}  ✗ ${MODEL_NAME} unreachable at ${API_BASE}${C_RST}"
+  exit 1
+fi
+echo "${C_GRN}  ✓ brain ready${C_RST} ${C_DIM}${MODEL_NAME} via ${MODE}${C_RST}"
+echo
+
+# Aider in OpenAI-compat mode pointed at our endpoint
+export OPENAI_API_BASE="$API_BASE"
+export OPENAI_API_KEY="$API_KEY"
+
+exec aider \
+  --model "openai/${MODEL_NAME}" \
+  --weak-model "openai/${MODEL_NAME}" \
+  --no-show-model-warnings \
+  --no-auto-commits \
+  --no-analytics \
+  --edit-format diff \
+  "$@"

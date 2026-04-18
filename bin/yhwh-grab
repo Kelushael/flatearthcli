@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# yhwh-grab — VPS-side bootstrap emitter.
+# Copy to /usr/local/bin/yhwh-grab on the VPS hosting the models.
+# Usage (from any remote machine):
+#   ssh <user>@<vps> yhwh-grab | sh
+set -e
+
+TMPL="${YHWH_TMPL:-/root/flatearthcli/install.sh.tmpl}"
+LAUNCHER="${YHWH_LAUNCHER:-/root/flatearthcli/bin/yhwh}"
+TOKEN_FILE="${YHWH_TOKEN_FILE:-/root/.api-token}"
+
+for f in "$TMPL" "$LAUNCHER" "$TOKEN_FILE"; do
+  [ -r "$f" ] || { echo "# yhwh-grab: cannot read $f" >&2; exit 1; }
+done
+
+TOKEN="$(grep -E '^API_TOKEN=' "$TOKEN_FILE" | head -1 | cut -d= -f2-)"
+[ -n "$TOKEN" ] || { echo "# yhwh-grab: empty token" >&2; exit 1; }
+
+awk -v launcher_file="$LAUNCHER" -v token="$TOKEN" '
+  /__YHWH_SCRIPT__/ {
+    while ((getline line < launcher_file) > 0) print line
+    close(launcher_file)
+    next
+  }
+  /__API_TOKEN__/ { gsub(/__API_TOKEN__/, token) }
+  { print }
+' "$TMPL"

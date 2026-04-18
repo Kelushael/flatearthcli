@@ -1,0 +1,8 @@
+.yhwh-token
+.env
+*.token
+install-preview.sh
+__pycache__/
+*.pyc
+.venv/
+node_modules/
